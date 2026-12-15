@@ -143,10 +143,9 @@ export class AuthService {
         data: { verificationAttempt: user.verificationAttempt + 1 },
       });
 
-      // Dev/test OTP setup
+      // Dev/test OTP (production'da kod har doim tasodifiy)
       let customOtp = null;
       if (NODE_ENV !== 'production') customOtp = 111111;
-      if (email === 'example@doston.me') customOtp = 123456;
 
       // Generate OTP for email only
       const otpData = await this.oneTimeCodeService.generate(
@@ -159,7 +158,7 @@ export class AuthService {
       );
 
       // Send OTP via email
-      if (NODE_ENV === 'production' || email === 'example@doston.me') {
+      if (NODE_ENV === 'production') {
         this.mailService.sendOtpToVerifyEmail(email, otpData.otp);
       }
 
@@ -515,7 +514,6 @@ export class AuthService {
       // Generate OTP for password reset
       let customOtp = null;
       if (NODE_ENV !== 'production') customOtp = 111111;
-      if (normalizedEmail === 'example@doston.me') customOtp = 123456;
 
       const otpData = await this.oneTimeCodeService.generate(
         {
@@ -527,7 +525,7 @@ export class AuthService {
       );
 
       // Send reset code via email
-      if (NODE_ENV === 'production' || normalizedEmail === 'example@doston.me') {
+      if (NODE_ENV === 'production') {
         this.mailService.sendOtpToVerifyPasswordReset(normalizedEmail, otpData.otp);
       }
 
@@ -551,8 +549,8 @@ export class AuthService {
       throw new UnauthorizedException('Reset code expired or invalid');
     }
 
-    // Verify OTP
-    if (otp !== '1234' && getGeneratedInCache.otp !== otp) {
+    // Verify OTP (master-kod yo'q: faqat emailga yuborilgan kod)
+    if (getGeneratedInCache.otp !== otp) {
       throw new UnauthorizedException('Invalid reset code');
     }
 

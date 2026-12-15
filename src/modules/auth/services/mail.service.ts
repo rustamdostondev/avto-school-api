@@ -128,10 +128,6 @@ export class MailAuthService {
     }
     user.email = user.email.toLocaleLowerCase();
 
-    if (user.email === 'example@hamroh.me') {
-      customOtp = 123456;
-    }
-
     let generated_code = null;
     const generated = await this.oneTimeCodeService.generate({
       email: user.email,
@@ -171,11 +167,7 @@ export class MailAuthService {
         select: { otp: true, expiredAt: true },
       }));
 
-    if (
-      !generated ||
-      (otp !== '1234' && generated.otp !== otp) ||
-      !compareTwoDate(generated.expiredAt)
-    ) {
+    if (!generated || generated.otp !== otp || !compareTwoDate(generated.expiredAt)) {
       throw new BadRequestException('Invalid token or otp code!');
     }
 
