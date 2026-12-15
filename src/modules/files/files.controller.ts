@@ -16,10 +16,12 @@ import { Response } from 'express';
 import { User } from '@common/decorators/user.decorator';
 import { IUserSession } from '@modules/auth/interfaces/auth.interface';
 import { JwtAuthGuard } from 'src/guards/jwt-auth.guard';
+import { AuthGuard } from 'src/guards/auth.guard';
 import { RESOURCES } from '@common/constants';
+import { Roles, STAFF_ROLES } from '@common/decorators/roles.decorator';
 
 @ApiTags('Files')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AuthGuard)
 @ApiBearerAuth('authorization')
 @Controller({
   path: RESOURCES.FILES,
@@ -42,6 +44,7 @@ export class FilesController {
     },
   })
   @Post('upload')
+  @Roles(...STAFF_ROLES)
   @UseInterceptors(FileInterceptor('file'))
   createFile(@UploadedFile() file: BufferedFile, @User() user: IUserSession) {
     return this.filesService.upload(file, user);

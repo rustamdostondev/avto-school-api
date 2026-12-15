@@ -1,5 +1,8 @@
-import { Body, Controller, Post } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from 'src/guards/jwt-auth.guard';
+import { AuthGuard } from 'src/guards/auth.guard';
+import { Roles, STAFF_ROLES } from '@common/decorators/roles.decorator';
 import {
   TranslationService,
   TranslationResponse,
@@ -8,6 +11,10 @@ import {
 import { TranslateDto, MultiTranslateDto, ConvertScriptDto } from './dto/translation.dto';
 
 @ApiTags('Translation')
+@ApiBearerAuth('authorization')
+// Tashqi tarjima xizmatiga proksi: faqat admin paneli uchun
+@UseGuards(JwtAuthGuard, AuthGuard)
+@Roles(...STAFF_ROLES)
 @Controller('translation')
 export class TranslationController {
   constructor(private readonly translationService: TranslationService) {}

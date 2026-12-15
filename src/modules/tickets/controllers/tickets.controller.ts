@@ -10,8 +10,11 @@ import { RequirePermissions } from '@common/decorators/permissions.decorator';
 import { User } from '@common/decorators/user.decorator';
 import { IUserSession } from '@modules/auth/interfaces/auth.interface';
 import { RESOURCES, PERMISSIONS } from '@common/constants';
+import { AllowAnyRole, Roles, STAFF_ROLES } from '@common/decorators/roles.decorator';
 
 @UseGuards(JwtAuthGuard, AuthGuard)
+// O'zgartirish: admin paneli; o'quvchiga faqat @AllowAnyRole() bilan belgilangan o'qish
+@Roles(...STAFF_ROLES)
 @ApiBearerAuth('authorization')
 @ApiTags('Tickets')
 @Controller({
@@ -22,6 +25,7 @@ export class TicketsController {
   constructor(private readonly ticketsService: TicketsService) {}
 
   @Get()
+  @AllowAnyRole()
   @ApiOperation({ summary: 'Get all tickets' })
   @RequirePermissions(`${RESOURCES.TICKETS}:${PERMISSIONS.READ}`)
   findAll(@Query() listDto: TicketListDto) {
@@ -36,6 +40,7 @@ export class TicketsController {
   }
 
   @Get(':id')
+  @AllowAnyRole()
   @ApiOperation({ summary: 'Get ticket by ID' })
   @RequirePermissions(`${RESOURCES.TICKETS}:${PERMISSIONS.READ}`)
   findOne(@Param('id') id: string) {

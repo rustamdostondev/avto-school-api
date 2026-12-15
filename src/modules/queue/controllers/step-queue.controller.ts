@@ -1,10 +1,16 @@
-import { Controller, Post, Get, Param, Body } from '@nestjs/common';
+import { Controller, Post, Get, Param, Body, UseGuards } from '@nestjs/common';
 import { StepQueueService } from '../services/step-queue.service';
 import { CreateSequenceDto } from '../dto';
-import { RESOURCES } from '@common/constants';
-import { ApiProperty, ApiTags } from '@nestjs/swagger';
+import { RESOURCES, ROLES } from '@common/constants';
+import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { JwtAuthGuard } from 'src/guards/jwt-auth.guard';
+import { AuthGuard } from 'src/guards/auth.guard';
+import { Roles } from '@common/decorators/roles.decorator';
 
 @ApiTags('Queue')
+@ApiBearerAuth('authorization')
+@UseGuards(JwtAuthGuard, AuthGuard)
+@Roles(ROLES.SUPER_ADMIN)
 @Controller({
   path: RESOURCES.QUEUE,
   version: '1',
