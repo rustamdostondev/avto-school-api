@@ -14,7 +14,7 @@ import { RequirePermissions } from '@common/decorators/permissions.decorator';
 import { AllowAnyRole, Roles } from '@common/decorators/roles.decorator';
 
 @UseGuards(JwtAuthGuard, AuthGuard)
-// Foydalanuvchilar va ularning parollari: faqat super_admin (front admin paneli ham faqat unga ochiq)
+// Foydalanuvchilarni boshqarish: faqat super_admin (front admin paneli ham faqat unga ochiq)
 @Roles(ROLES.SUPER_ADMIN)
 @ApiBearerAuth('authorization')
 @ApiTags('Users')
@@ -70,12 +70,6 @@ export class UsersController {
   @RequirePermissions(`${RESOURCES.USERS}:${PERMISSIONS.DELETE}`)
   remove(@Param('id') id: string, @User() user: IUserSession) {
     return this.usersService.delete(id, user);
-  }
-
-  @Get(':id/password')
-  @ApiOperation({ summary: 'Get user password (Admin only)' })
-  getUserPassword(@Param('id') userId: string) {
-    return this.usersService.getUserPassword(userId);
   }
 
   // Access Period Management Endpoints

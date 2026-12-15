@@ -30,6 +30,8 @@ model Users {
   updatedBy           String?           @map("updated_by") @db.Uuid
   accessEndAt         DateTime?         @map("access_end_at") @db.Timestamptz(6)
   accessStartAt       DateTime?         @default(now()) @map("access_start_at") @db.Timestamptz(6)
+  /// Eskirgan: ochiq parol endi saqlanmaydi (migratsiya hammasini NULL qildi). Ustun keyingi
+  /// relizda o'chiriladi - eski API deploy paytida unga murojaat qilmasin.
   plainPassword       String?           @map("plain_password") @db.VarChar(1024)
   downloadHistory     DownloadHistory[]
   exams               Exams[]

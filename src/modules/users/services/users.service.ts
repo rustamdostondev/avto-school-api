@@ -129,7 +129,6 @@ export class UsersService {
       data: {
         ...data,
         password: hashedPassword,
-        plainPassword: data.password, // Store plain password for admin access
         isVerified: true,
         accessStartAt: startDate,
         accessEndAt: endDate,
@@ -140,7 +139,6 @@ export class UsersService {
   }
 
   async update(id: string, data: IUpdateUserDto, createUser: IUserSession) {
-    return createUser;
     // Check if user exists
     const existingUser = await this.prisma.users.findUnique({
       where: { id, isDeleted: false },
@@ -161,24 +159,32 @@ export class UsersService {
       }
     }
 
-    // Hash password if provided
-    const hashedPassword = data.password ? await bcrypt.hash(data.password, 10) : undefined;
+    // Telefon ham unique: band raqam 500 emas, tushunarli xato bersin
+    if (data.phoneNumber) {
+      const phoneUser = await this.prisma.users.findUnique({
+        where: { phoneNumber: data.phoneNumber },
+        select: { id: true },
+      });
+
+      if (phoneUser && phoneUser.id !== id) {
+        throw new BadRequestException('Phone number already exists');
+      }
+    }
+
+    const { password, ...fields } = data;
 
     // Prepare update data
     const updateData: Prisma.UsersUpdateInput = {
-      ...data,
+      ...fields,
       updatedAt: moment().toDate(),
       updatedBy: createUser.id,
     };
 
-    // Only include password if it was provided
-    if (hashedPassword) {
-      updateData.password = hashedPassword;
-      updateData.plainPassword = data.password; // Store plain password for admin access
-    } else {
-      delete updateData.password;
-      delete updateData.plainPassword;
+    // Parol faqat hash ko'rinishida saqlanadi. Admin uni ko'rmaydi, faqat yangisini qo'yadi.
+    if (password) {
+      updateData.password = await bcrypt.hash(password, 10);
     }
+
     if (data.accessStartAt || data.accessEndAt) {
       const startDate = moment(data.accessStartAt || existingUser.accessStartAt).toDate();
       const endDate = moment(data.accessEndAt || existingUser.accessEndAt).toDate();
@@ -191,12 +197,27 @@ export class UsersService {
       updateData.accessEndAt = endDate;
     }
 
-    const user = await this.prisma.users.update({
-      where: { id, isDeleted: false },
-      data: updateData,
-      select: this.select,
+    return this.prisma.$transaction(async (trx) => {
+      const user = await trx.users.update({
+        where: { id, isDeleted: false },
+        data: updateData,
+        select: this.select,
+      });
+
+      // Yangi parol qo'yilsa, eski parol bilan kirgan barcha qurilmalar chiqib ketadi
+      if (password) {
+        await trx.userSessions.updateMany({
+          where: { userId: id, isActive: true },
+          data: { isActive: false, updatedAt: new Date(), updatedBy: createUser.id },
+        });
+        await trx.refreshToken.updateMany({
+          where: { userId: id, isDeleted: false },
+          data: { isDeleted: true, deletedAt: new Date(), deletedBy: createUser.id },
+        });
+      }
+
+      return user;
     });
-    return user;
   }
 
   async delete(id: string, user: IUserSession): Promise<{ message: string }> {
@@ -404,24 +425,5 @@ export class UsersService {
     });
 
     return updatedUser;
-  }
-
-  async getUserPassword(userId: string) {
-    const user = await this.prisma.users.findUnique({
-      where: { id: userId, isDeleted: false },
-      select: {
-        ...this.select,
-        plainPassword: true,
-      },
-    });
-
-    if (!user) {
-      throw new NotFoundException(`User with ID ${userId} not found`);
-    }
-
-    return {
-      ...user,
-      plainPassword: user.plainPassword || 'Password not available',
-    };
   }
 }

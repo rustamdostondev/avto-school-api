@@ -32,8 +32,6 @@ export interface IUpdateUserDto {
   phoneNumber?: string;
   password?: string;
   fullName?: string;
-  is_active?: boolean;
-  is_verified?: boolean;
   accessStartAt?: string;
   accessEndAt?: string;
 }
