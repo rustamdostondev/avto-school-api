@@ -24,6 +24,10 @@ export interface IStartExamDto {
   subjectId?: string;
   ticketId?: string;
   type: 'SUBJECT' | 'TICKET' | 'RANDOM';
+  /** RANDOM: 20 | 40 | 50 | 100 */
+  questionCount?: number;
+  /** RANDOM: tugatilmagan imtihonni davom ettirmasdan yangisini boshlash */
+  forceNew?: boolean;
 }
 
 export interface ISubmitAnswerDto {
