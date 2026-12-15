@@ -79,10 +79,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
   private sanitizeBody(body: any): any {
     if (!body) return null;
     const sanitized = { ...body };
-    const sensitiveFields = ['password', 'token', 'secret', 'authorization'];
-    sensitiveFields.forEach((field) => {
-      if (field in sanitized) {
-        sanitized[field] = '[REDACTED]';
+    // Kalit nomi bo'yicha: password, newPassword, refresh_token, otp, code (OTP sessiya kodi)...
+    // Avval faqat aniq "password" yashirilardi: xato login, parol tiklash va admin yaratgan
+    // foydalanuvchining paroli hamda OTP kodlar logga ochiq yozilardi.
+    const sensitiveKey = /pass|token|secret|authorization|^otp$|^code$/i;
+    Object.keys(sanitized).forEach((key) => {
+      if (sensitiveKey.test(key)) {
+        sanitized[key] = '[REDACTED]';
       }
     });
     return sanitized;
