@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   UnauthorizedException,
@@ -61,6 +62,13 @@ export class AuthService {
         ].filter((condition) => Object.keys(condition).length > 0),
       },
     });
+
+    // Mavjud akkauntga register orqali kirib bo'lmaydi: telefon bilan parolsiz token berilardi,
+    // tasdiqlangan email bilan esa OTP orqali kirilardi. Bunday foydalanuvchi login qilsin.
+    // Faqat tasdiqlanmagan email-akkaunt tasdiqlash kodini qayta oladi.
+    if (user && (phoneNumber || user.isVerified)) {
+      throw new ConflictException('User already exists, please log in');
+    }
 
     const hashedPassword = await bcrypt.hash(registerDto.password, 10);
 
