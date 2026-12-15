@@ -3,21 +3,92 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { IUserSession } from '@modules/auth/interfaces/auth.interface';
 import { IStartExamDto } from '../interfaces/exam.interface';
 import { Prisma } from '@prisma/client';
+import { DEFAULT_RANDOM_QUESTION_COUNT, RANDOM_HISTORY_LIMIT } from '../exam.constants';
+
+const examQuestionSelect = {
+  id: true,
+  title: true,
+  info: true,
+  createdAt: true,
+  file: {
+    select: { id: true, name: true, path: true },
+  },
+  answers: {
+    where: { isDeleted: false },
+    select: { id: true, title: true, isCorrect: true },
+  },
+} satisfies Prisma.QuestionsSelect;
+
+type ExamQuestion = Prisma.QuestionsGetPayload<{ select: typeof examQuestionSelect }>;
+
+/** Fisher–Yates: har bir tartib teng ehtimolli (sort(() => Math.random() - 0.5) emas) */
+function shuffle<T>(items: readonly T[]): T[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+/** Savolda kamida 2 ta javob va aynan bitta to'g'ri javob bo'lishi kerak */
+function isValidQuestion(question: ExamQuestion): boolean {
+  const correctCount = question.answers.filter((a) => a.isCorrect).length;
+  return question.answers.length >= 2 && correctCount === 1;
+}
+
+/** Bir xil savol (matn + rasm) bir nechta biletda turishi mumkin — ularni bitta kalit birlashtiradi */
+function questionContentKey(question: ExamQuestion): string {
+  const title = (question.title ?? {}) as Record<string, unknown>;
+  const text = String(title.oz || title.uz || title.ru || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  if (!text) return `id:${question.id}`;
+  return `${text}|${question.file?.path ?? question.file?.name ?? ''}`;
+}
+
+/** Bir xil savollarni guruhlaydi (tartib saqlanadi) */
+function groupByContent(questions: ExamQuestion[]): Map<string, ExamQuestion[]> {
+  const groups = new Map<string, ExamQuestion[]>();
+  for (const question of questions) {
+    const key = questionContentKey(question);
+    const group = groups.get(key);
+    if (group) group.push(question);
+    else groups.set(key, [question]);
+  }
+  return groups;
+}
 
 @Injectable()
 export class ExamsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async startExam(data: IStartExamDto, user: IUserSession) {
-    // Check for existing active exam
-    const existingExam = await this.findActiveExam(user.id, data);
-    if (existingExam) return this.formatExamResponse(existingExam, undefined, user.id);
+    const questionCount =
+      data.type === 'RANDOM' ? (data.questionCount ?? DEFAULT_RANDOM_QUESTION_COUNT) : undefined;
+
+    // Tugatilmagan imtihon davom ettiriladi; vaqti tugagan bo'lsa yopilib, yangisi boshlanadi
+    if (!data.forceNew) {
+      const existingExam = await this.findActiveExam(user.id, data, questionCount);
+      if (existingExam) {
+        if (this.getRemainingMinutes(existingExam) > 0) {
+          return this.formatExamResponse(existingExam, undefined, user.id);
+        }
+        await this.expireExams({ id: existingExam.id });
+      }
+    }
 
     // Validate exam type requirements
     await this.validateExamType(data);
 
+    // Yangi yakuniy imtihon: eski tugatilmaganlari yopiladi (faol RANDOM imtihon bittadan oshmaydi)
+    if (data.type === 'RANDOM') {
+      await this.expireExams({ userId: user.id, type: 'RANDOM', isDeleted: false });
+    }
+
     // Get questions based on exam type
-    const questions = await this.getQuestionsByType(data);
+    const questions = await this.getQuestionsByType(data, user.id, questionCount);
 
     // Create new exam session
     const examSession = await this.createExamSession(data, user.id, questions);
@@ -40,7 +111,11 @@ export class ExamsService {
       throw new NotFoundException('Active exam session not found');
     }
 
-    const correctQuestionIds = submitDto.correctQuestionIds;
+    // Faqat shu sessiyadagi savollar hisoblanadi, har biri bir marta
+    const sessionQuestionIds = new Set(examSession.questionIds);
+    const correctQuestionIds = [...new Set(submitDto.correctQuestionIds)].filter((id) =>
+      sessionQuestionIds.has(id),
+    );
     const correctCount = correctQuestionIds.length;
 
     // Update exam session with correct question IDs and finish the exam
@@ -176,7 +251,7 @@ export class ExamsService {
     };
   }
 
-  private findActiveExam(userId: string, data: IStartExamDto) {
+  private findActiveExam(userId: string, data: IStartExamDto, questionCount?: number) {
     const whereClause: Prisma.ExamsWhereInput = {
       userId,
       status: 'active',
@@ -188,6 +263,8 @@ export class ExamsService {
       whereClause.subjectId = data.subjectId;
     } else if (data.type === 'TICKET' && data.ticketId) {
       whereClause.ticketId = data.ticketId;
+    } else if (data.type === 'RANDOM' && questionCount) {
+      whereClause.questionCount = questionCount;
     }
 
     return this.prisma.exams.findFirst({
@@ -223,9 +300,14 @@ export class ExamsService {
     }
   }
 
-  private async getQuestionsByType(data: IStartExamDto) {
-    const whereClause: Prisma.QuestionsWhereInput = { isDeleted: false };
-    const randomQuestionCount = 20;
+  private async getQuestionsByType(data: IStartExamDto, userId: string, questionCount?: number) {
+    // Yashirin, o'chirilgan hamda o'chirilgan bilet/mavzudagi savollar o'quvchiga berilmaydi
+    const whereClause: Prisma.QuestionsWhereInput = {
+      isDeleted: false,
+      isHidden: false,
+      ticket: { isDeleted: false },
+      subject: { isDeleted: false },
+    };
 
     switch (data.type) {
       case 'SUBJECT':
@@ -239,56 +321,98 @@ export class ExamsService {
         break;
     }
 
-    const questions = await this.prisma.questions.findMany({
+    const allQuestions = await this.prisma.questions.findMany({
       where: whereClause,
-      select: {
-        id: true,
-        title: true,
-        info: true,
-        createdAt: true,
-        file: {
-          select: { id: true, name: true, path: true },
-        },
-        answers: {
-          where: { isDeleted: false },
-          select: { id: true, title: true, isCorrect: true },
-        },
-      },
+      select: examQuestionSelect,
       orderBy: { createdAt: 'asc' },
     });
 
-    // Validate questions based on exam type
-    if (data.type === 'RANDOM') {
-      // For RANDOM type, we need at least 20 questions
-      this.validateQuestions(questions, randomQuestionCount);
-      return questions.sort(() => Math.random() - 0.5).slice(0, randomQuestionCount);
-    } else {
-      // For SUBJECT and TICKET types, we need at least 1 question
-      this.validateQuestions(questions, 1);
-      return questions;
-    }
-  }
+    // Javoblari to'liq bo'lmagan bitta savol butun testni buzmasin — u tashlab o'tiladi
+    const questions = allQuestions.filter(isValidQuestion);
 
-  private validateQuestions(questions, requiredCount: number = 20) {
-    if (questions.length < requiredCount) {
-      throw new BadRequestException(
-        `Insufficient questions available. Required: ${requiredCount}, Available: ${questions.length}`,
+    if (data.type === 'RANDOM') {
+      return this.pickRandomQuestions(
+        questions,
+        questionCount ?? DEFAULT_RANDOM_QUESTION_COUNT,
+        userId,
       );
     }
 
-    const invalidQuestions = questions.filter((q) => {
-      const correctAnswers = q.answers.filter((a) => a.isCorrect);
-      return q.answers.length < 2 || correctAnswers.length !== 1;
+    // Mavzu bo'yicha testda bir xil savol ikki marta chiqmasin; bilet tarkibi o'zgarmaydi
+    const result =
+      data.type === 'SUBJECT'
+        ? [...groupByContent(questions).values()].map((group) => group[0])
+        : questions;
+    this.ensureEnoughQuestions(result.length, 1);
+    return result;
+  }
+
+  /**
+   * Yakuniy imtihon savollari:
+   * - bitta imtihonda bir xil savol (id yoki matn + rasm bo'yicha) ikki marta chiqmaydi;
+   * - foydalanuvchi oldingi imtihonlarda ko'rgan savollar baza tugamaguncha qaytarilmaydi
+   *   (eng eski ko'rilganlari birinchi bo'lib qaytadi).
+   */
+  private async pickRandomQuestions(
+    questions: ExamQuestion[],
+    count: number,
+    userId: string,
+  ): Promise<ExamQuestion[]> {
+    const groups = groupByContent(questions);
+    this.ensureEnoughQuestions(groups.size, count);
+
+    const keyByQuestionId = new Map<string, string>();
+    groups.forEach((group, key) => group.forEach((q) => keyByQuestionId.set(q.id, key)));
+
+    const history = await this.prisma.exams.findMany({
+      where: { userId, type: 'RANDOM', isDeleted: false },
+      orderBy: { createdAt: 'desc' },
+      take: RANDOM_HISTORY_LIMIT,
+      select: { questionIds: true },
     });
 
-    if (invalidQuestions.length > 0) {
+    // Yangidan eskiga: kamida `count` ta ko'rilmagan savol qoladigan darajagacha "ko'rilgan" deb belgilanadi
+    const seenKeys = new Set<string>();
+    for (const exam of history) {
+      const examKeys = new Set<string>();
+      for (const id of exam.questionIds) {
+        const key = keyByQuestionId.get(id);
+        if (key && !seenKeys.has(key)) examKeys.add(key);
+      }
+      if (seenKeys.size + examKeys.size > groups.size - count) break;
+      examKeys.forEach((key) => seenKeys.add(key));
+    }
+
+    const freshKeys = [...groups.keys()].filter((key) => !seenKeys.has(key));
+    return shuffle(freshKeys)
+      .slice(0, count)
+      .map((key) => {
+        const group = groups.get(key)!;
+        return group[Math.floor(Math.random() * group.length)];
+      });
+  }
+
+  private ensureEnoughQuestions(available: number, required: number) {
+    if (available < required) {
       throw new BadRequestException(
-        'Some questions do not have enough answer options or do not have exactly one correct answer',
+        `Insufficient questions available. Required: ${required}, Available: ${available}`,
       );
     }
   }
 
-  private createExamSession(data: IStartExamDto, userId: string, questions) {
+  private getRemainingMinutes(examSession: { startedAt: Date; timeLimit: number }): number {
+    const timeSpent = Math.floor((Date.now() - examSession.startedAt.getTime()) / (1000 * 60));
+    return examSession.timeLimit - timeSpent;
+  }
+
+  private expireExams(where: Prisma.ExamsWhereInput) {
+    return this.prisma.exams.updateMany({
+      where: { ...where, status: 'active' },
+      data: { status: 'expired', endedAt: new Date() },
+    });
+  }
+
+  private createExamSession(data: IStartExamDto, userId: string, questions: ExamQuestion[]) {
     const questionIds = questions.map((q) => q.id);
     const startTime = new Date();
     const timeLimit = questions.length; // 1 minute per question
@@ -314,7 +438,11 @@ export class ExamsService {
     });
   }
 
-  private async formatExamResponse(examSession, questions, userId: string) {
+  private async formatExamResponse(
+    examSession,
+    questions: ExamQuestion[] | undefined,
+    userId: string,
+  ) {
     // If questions are not provided, we need to fetch them for existing exam
     if (!questions) {
       // For existing exam, fetch questions by IDs
@@ -335,19 +463,7 @@ export class ExamsService {
           id: { in: examSession.questionIds },
           isDeleted: false,
         },
-        select: {
-          id: true,
-          title: true,
-          info: true,
-          createdAt: true,
-          file: {
-            select: { id: true, name: true, path: true },
-          },
-          answers: {
-            where: { isDeleted: false },
-            select: { id: true, title: true, isCorrect: true },
-          },
-        },
+        select: examQuestionSelect,
       });
 
       const savedExistingQuestions = await this.prisma.savedQuestions.findMany({
@@ -373,13 +489,11 @@ export class ExamsService {
             info: question.info || null,
             file: question.file || null,
             isSaved: savedExistingQuestionIds.has(question.id),
-            answers: question.answers
-              .sort(() => Math.random() - 0.5)
-              .map((a) => ({
-                id: a.id,
-                title: a.title,
-                isCorrect: a.isCorrect,
-              })),
+            answers: shuffle(question.answers).map((a) => ({
+              id: a.id,
+              title: a.title,
+              isCorrect: a.isCorrect,
+            })),
           };
         })
         .filter(Boolean);
@@ -424,13 +538,11 @@ export class ExamsService {
       info: q.info || null,
       file: q.file || null,
       isSaved: savedQuestionIds.has(q.id),
-      answers: q.answers
-        .sort(() => Math.random() - 0.5)
-        .map((a) => ({
-          id: a.id,
-          title: a.title,
-          isCorrect: a.isCorrect,
-        })),
+      answers: shuffle(q.answers).map((a) => ({
+        id: a.id,
+        title: a.title,
+        isCorrect: a.isCorrect,
+      })),
     }));
 
     // Calculate expected end time for new exam

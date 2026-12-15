@@ -22,11 +22,13 @@ import { User } from '@common/decorators/user.decorator';
 import { IUserSession } from '@modules/auth/interfaces/auth.interface';
 import { AssignPermissionDto } from '../dto/assign-permission-to-user.dto copy';
 import { PaginationDto } from '@common/dto/pagination.dto';
-import { PERMISSIONS, RESOURCES } from '@common/constants';
+import { PERMISSIONS, RESOURCES, ROLES } from '@common/constants';
+import { Roles } from '@common/decorators/roles.decorator';
 
 @ApiTags('Roles')
 @ApiBearerAuth('authorization')
 @UseGuards(JwtAuthGuard, AuthGuard)
+@Roles(ROLES.SUPER_ADMIN)
 @Controller({
   path: RESOURCES.ROLES,
   version: '1',

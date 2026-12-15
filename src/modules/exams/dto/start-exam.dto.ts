@@ -1,5 +1,15 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, IsEnum, IsOptional, ValidateIf } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  ValidateIf,
+} from 'class-validator';
+import { EXAM_QUESTION_COUNTS } from '../exam.constants';
 
 export class StartExamDto {
   @ApiProperty({
@@ -32,4 +42,24 @@ export class StartExamDto {
   @IsNotEmpty()
   @IsOptional()
   ticketId?: string;
+
+  @ApiProperty({
+    example: 20,
+    enum: EXAM_QUESTION_COUNTS,
+    description: 'Number of questions for RANDOM exam (default 20)',
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsIn([...EXAM_QUESTION_COUNTS])
+  questionCount?: number;
+
+  @ApiProperty({
+    example: false,
+    description: 'RANDOM: do not resume the unfinished exam, always start a new one',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  forceNew?: boolean;
 }

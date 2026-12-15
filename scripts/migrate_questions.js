@@ -2,10 +2,16 @@ const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
 const knex = require('knex');
 
-// Database configuration
+// Database configuration: ulanish satri faqat muhitdan (.env yoki DATABASE_URL=... node ...).
+// Repoda parol saqlanmaydi.
+require('dotenv').config();
+if (!process.env.DATABASE_URL) {
+  console.error("DATABASE_URL berilmagan (.env yoki muhit o'zgaruvchisi)");
+  process.exit(1);
+}
 const db = knex({
   client: 'postgresql',
-  connection: 'postgresql://avto_school:CFIHcY2UlbthnCdZ4IP1x@157.173.121.179:5432/avto_school',
+  connection: process.env.DATABASE_URL,
   pool: { min: 2, max: 10 },
 });
 

@@ -17,17 +17,19 @@ export class QuestionsService {
     title: true,
     info: true,
     fileId: true,
+    isHidden: true,
     createdAt: true,
     updatedAt: true,
   };
   async findAll(payload: QuestionListDto): Promise<IApiResponse<unknown[]>> {
-    const { limit, page, search, sortBy, order, subjectId, ticketId } = payload;
+    const { limit, page, search, sortBy, order, subjectId, ticketId, isHidden } = payload;
 
     const select: Prisma.QuestionsSelect = {
       id: true,
       title: true,
       info: true,
       fileId: true,
+      isHidden: true,
       createdAt: true,
       updatedAt: true,
       subject: {
@@ -101,6 +103,10 @@ export class QuestionsService {
 
     if (ticketId) {
       where.ticketId = ticketId;
+    }
+
+    if (isHidden) {
+      where.isHidden = isHidden === 'true';
     }
 
     const sort =
@@ -201,11 +207,13 @@ export class QuestionsService {
     });
   }
 
+  // O'quvchi tomonidan chaqiriladi — yashirin savollar berilmaydi
   findBySubject(subjectId: string) {
     return this.prisma.questions.findMany({
       where: {
         subjectId,
         isDeleted: false,
+        isHidden: false,
       },
       select: {
         ...this.select,
@@ -242,11 +250,13 @@ export class QuestionsService {
     });
   }
 
+  // O'quvchi tomonidan chaqiriladi — yashirin savollar berilmaydi
   findByTicket(ticketId: string) {
     return this.prisma.questions.findMany({
       where: {
         ticketId,
         isDeleted: false,
+        isHidden: false,
       },
       select: {
         ...this.select,

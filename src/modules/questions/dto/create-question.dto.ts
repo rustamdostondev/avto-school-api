@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsUUID, ValidateNested } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsOptional, IsUUID, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { NameDto } from '@common/dto/name.dto';
 
@@ -48,4 +48,13 @@ export class CreateQuestionDto {
   @IsOptional()
   @IsUUID()
   fileId?: string;
+
+  @ApiProperty({
+    example: false,
+    description: 'Hidden questions are not shown to students (tickets, topics, exams, saved)',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  isHidden?: boolean;
 }

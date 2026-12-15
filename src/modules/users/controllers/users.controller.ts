@@ -9,10 +9,13 @@ import { IUser } from '../interfaces/user.interface';
 import { CreateUserDto } from '../dto/create-user.dto';
 import { UpdateUserDto } from '../dto/update-user.dto';
 import { IUserSession } from '@modules/auth/interfaces/auth.interface';
-import { PERMISSIONS, RESOURCES } from '@common/constants';
+import { PERMISSIONS, RESOURCES, ROLES } from '@common/constants';
 import { RequirePermissions } from '@common/decorators/permissions.decorator';
+import { AllowAnyRole, Roles } from '@common/decorators/roles.decorator';
 
 @UseGuards(JwtAuthGuard, AuthGuard)
+// Foydalanuvchilar va ularning parollari: faqat super_admin (front admin paneli ham faqat unga ochiq)
+@Roles(ROLES.SUPER_ADMIN)
 @ApiBearerAuth('authorization')
 @ApiTags('Users')
 @Controller({
@@ -30,6 +33,7 @@ export class UsersController {
   }
 
   @Get('me')
+  @AllowAnyRole()
   @ApiOperation({ summary: 'Get current user profile' })
   @RequirePermissions(`${RESOURCES.USERS}:${PERMISSIONS.READ}`)
   getProfile(@User() user: IUser) {

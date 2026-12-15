@@ -1,11 +1,22 @@
 import { ROLES } from '@common/constants';
+import { ROLES_KEY } from '@common/decorators/roles.decorator';
 import { IUserSession } from '@modules/auth/interfaces/auth.interface';
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { PrismaService } from 'src/prisma/prisma.service';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -19,9 +30,32 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('User is not verified');
     }
 
+    // Rol va kirish muddati tokendan emas, bazadan olinadi (tokenda rol yo'q). Foydalanuvchi
+    // o'chirilsa yoki roli o'zgarsa, keyingi so'rovdayoq kuchga kiradi.
+    const userData = await this.prisma.users.findUnique({
+      where: { id: user.id, isDeleted: false },
+      select: { role: true, accessStartAt: true, accessEndAt: true },
+    });
+
+    if (!userData) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    user.role = userData.role;
+
     // Check user access period (skip for admin and super_admin)
-    if (user.role == ROLES.USER) {
-      await this.checkUserAccessPeriod(user.id);
+    if (userData.role === ROLES.USER) {
+      this.checkUserAccessPeriod(userData.accessStartAt, userData.accessEndAt);
+    }
+
+    // @Roles(...) bilan belgilangan endpointlar (admin paneli API'lari)
+    const allowedRoles = this.reflector.getAllAndOverride<string[] | undefined>(ROLES_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    if (allowedRoles?.length && !allowedRoles.includes(userData.role)) {
+      throw new ForbiddenException('You do not have permission to perform this action');
     }
 
     return true;
@@ -30,21 +64,8 @@ export class AuthGuard implements CanActivate {
   /**
    * User kirish muddatini tekshirish
    */
-  private async checkUserAccessPeriod(userId: string): Promise<void> {
-    const userData = await this.prisma.users.findUnique({
-      where: { id: userId, isDeleted: false },
-      select: {
-        accessStartAt: true,
-        accessEndAt: true,
-      },
-    });
-
-    if (!userData) {
-      throw new UnauthorizedException('User not found');
-    }
-
+  private checkUserAccessPeriod(accessStartAt: Date | null, accessEndAt: Date | null): void {
     const currentTime = new Date();
-    const { accessStartAt, accessEndAt } = userData;
 
     // Agar hech qanday cheklov yo'q bo'lsa, ruxsat berish
     if (!accessStartAt && !accessEndAt) {

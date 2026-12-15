@@ -13,6 +13,7 @@ export interface IQuestion {
     ru: string;
   };
   fileId?: string;
+  isHidden: boolean;
   isDeleted: boolean;
   createdAt: Date;
   updatedAt: Date;

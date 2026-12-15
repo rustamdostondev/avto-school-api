@@ -90,11 +90,13 @@ export class SavedQuestionsService {
   ): Promise<IApiResponse<unknown[]>> {
     const { limit, page, search, subjectId, ticketId } = payload;
 
+    // Admin yashirgan savollar saqlanganlar ro'yxatida ham ko'rinmaydi
     const where: Prisma.SavedQuestionsWhereInput = {
       isDeleted: false,
       userId: user.id,
       question: {
         isDeleted: false,
+        isHidden: false,
       },
     };
 
@@ -167,6 +169,7 @@ export class SavedQuestionsService {
         id,
         userId: user.id,
         isDeleted: false,
+        question: { isDeleted: false, isHidden: false },
       },
       select: this.select,
     });

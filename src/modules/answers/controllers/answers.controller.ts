@@ -11,8 +11,10 @@ import { RequirePermissions } from '@common/decorators/permissions.decorator';
 import { User } from '@common/decorators/user.decorator';
 import { IUserSession } from '@modules/auth/interfaces/auth.interface';
 import { RESOURCES, PERMISSIONS } from '@common/constants';
+import { Roles, STAFF_ROLES } from '@common/decorators/roles.decorator';
 
 @UseGuards(JwtAuthGuard, AuthGuard)
+@Roles(...STAFF_ROLES)
 @ApiBearerAuth('authorization')
 @ApiTags('Answers')
 @Controller({

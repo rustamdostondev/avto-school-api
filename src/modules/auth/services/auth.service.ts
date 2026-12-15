@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   UnauthorizedException,
@@ -61,6 +62,13 @@ export class AuthService {
         ].filter((condition) => Object.keys(condition).length > 0),
       },
     });
+
+    // Mavjud akkauntga register orqali kirib bo'lmaydi: telefon bilan parolsiz token berilardi,
+    // tasdiqlangan email bilan esa OTP orqali kirilardi. Bunday foydalanuvchi login qilsin.
+    // Faqat tasdiqlanmagan email-akkaunt tasdiqlash kodini qayta oladi.
+    if (user && (phoneNumber || user.isVerified)) {
+      throw new ConflictException('User already exists, please log in');
+    }
 
     const hashedPassword = await bcrypt.hash(registerDto.password, 10);
 
@@ -143,10 +151,9 @@ export class AuthService {
         data: { verificationAttempt: user.verificationAttempt + 1 },
       });
 
-      // Dev/test OTP setup
+      // Dev/test OTP (production'da kod har doim tasodifiy)
       let customOtp = null;
       if (NODE_ENV !== 'production') customOtp = 111111;
-      if (email === 'example@doston.me') customOtp = 123456;
 
       // Generate OTP for email only
       const otpData = await this.oneTimeCodeService.generate(
@@ -159,7 +166,7 @@ export class AuthService {
       );
 
       // Send OTP via email
-      if (NODE_ENV === 'production' || email === 'example@doston.me') {
+      if (NODE_ENV === 'production') {
         this.mailService.sendOtpToVerifyEmail(email, otpData.otp);
       }
 
@@ -515,7 +522,6 @@ export class AuthService {
       // Generate OTP for password reset
       let customOtp = null;
       if (NODE_ENV !== 'production') customOtp = 111111;
-      if (normalizedEmail === 'example@doston.me') customOtp = 123456;
 
       const otpData = await this.oneTimeCodeService.generate(
         {
@@ -527,7 +533,7 @@ export class AuthService {
       );
 
       // Send reset code via email
-      if (NODE_ENV === 'production' || normalizedEmail === 'example@doston.me') {
+      if (NODE_ENV === 'production') {
         this.mailService.sendOtpToVerifyPasswordReset(normalizedEmail, otpData.otp);
       }
 
@@ -551,8 +557,8 @@ export class AuthService {
       throw new UnauthorizedException('Reset code expired or invalid');
     }
 
-    // Verify OTP
-    if (otp !== '1234' && getGeneratedInCache.otp !== otp) {
+    // Verify OTP (master-kod yo'q: faqat emailga yuborilgan kod)
+    if (getGeneratedInCache.otp !== otp) {
       throw new UnauthorizedException('Invalid reset code');
     }
 

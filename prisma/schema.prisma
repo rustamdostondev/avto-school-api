@@ -344,6 +344,7 @@ model Questions {
   createdBy      String?          @map("created_by") @db.Uuid
   updatedBy      String?          @map("updated_by") @db.Uuid
   isDeleted      Boolean          @default(false) @map("is_deleted")
+  isHidden       Boolean          @default(false) @map("is_hidden")
   info           Json?
   answers        Answers[]
   file           Files?           @relation(fields: [fileId], references: [id], onDelete: Cascade)
@@ -354,6 +355,7 @@ model Questions {
   @@index([ticketId])
   @@index([subjectId])
   @@index([isDeleted])
+  @@index([isHidden])
   @@map("questions")
 }
 
