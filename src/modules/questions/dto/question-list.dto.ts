@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { PaginationDto } from '@common/dto/pagination.dto';
-import { IsOptional, IsUUID } from 'class-validator';
+import { IsIn, IsOptional, IsUUID } from 'class-validator';
 
 export class QuestionListDto extends PaginationDto {
   @ApiPropertyOptional({
@@ -24,6 +24,14 @@ export class QuestionListDto extends PaginationDto {
   @IsOptional()
   @IsUUID()
   ticketId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Filter by visibility: "true" — only hidden, "false" — only visible',
+    enum: ['true', 'false'],
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  isHidden?: 'true' | 'false';
 
   @ApiPropertyOptional({
     description: 'Sort by field',
