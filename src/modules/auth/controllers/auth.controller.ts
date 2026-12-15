@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Ip, Post, Req, UseGuards } from '@nestjs/common';
+import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   LoginDto,
@@ -20,6 +21,9 @@ import { IRequest } from '@common/interfaces/request.interface';
 import { MailAuthService } from '../services/mail.service';
 
 @ApiTags('Auth')
+// IP bo'yicha so'rovlar cheklovi (AUTH_RATE_LIMIT_PER_MINUTE); token talab qiladigan
+// refresh va logout bundan mustasno
+@UseGuards(ThrottlerGuard)
 @Controller({
   path: RESOURCES.AUTH,
   version: '1',
@@ -46,11 +50,12 @@ export class AuthController {
     description: 'Authenticates user credentials and returns access and refresh tokens',
   })
   @ApiBody({ type: LoginDto })
-  login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  login(@Body() loginDto: LoginDto, @Ip() ip: string) {
+    return this.authService.login(loginDto, ip);
   }
 
   @Post('/refresh')
+  @SkipThrottle()
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('authorization')
   @ApiOperation({
@@ -63,6 +68,7 @@ export class AuthController {
   }
 
   @Post('/logout')
+  @SkipThrottle()
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('authorization')
   @ApiOperation({

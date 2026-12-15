@@ -15,27 +15,24 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: ITokenPayload) {
-    try {
-      if (!payload.sessionId) {
-        throw new UnauthorizedException('Invalid token payload');
-      }
-
-      const isSessionValid = await this.authService.validateSession(payload.sessionId);
-
-      if (!isSessionValid) {
-        // throw new UnauthorizedException('Session has expired or been terminated');
-      }
-
-      return {
-        id: payload.id,
-        email: payload.email,
-        sessionId: payload.sessionId,
-        isVerified: payload.isVerified,
-      };
-    } catch (error) {
-      console.log(error);
-
-      throw new UnauthorizedException('Invalid token');
+    if (!payload?.id || !payload.sessionId) {
+      throw new UnauthorizedException('Invalid token payload');
     }
+
+    // Tokenning muddati yo'q, shuning uchun uni bekor qilishning yagona yo'li - sessiya.
+    // Logout, parolni tiklash, admin yangi parol qo'yishi va qurilmalar chegarasi sessiyani
+    // yopadi; shu tekshiruvsiz yopilgan sessiya tokeni ishlayverardi.
+    const isSessionValid = await this.authService.validateSession(payload.sessionId);
+
+    if (!isSessionValid) {
+      throw new UnauthorizedException('Session has expired or been terminated');
+    }
+
+    return {
+      id: payload.id,
+      email: payload.email,
+      sessionId: payload.sessionId,
+      isVerified: payload.isVerified,
+    };
   }
 }

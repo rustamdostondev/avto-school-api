@@ -10,6 +10,11 @@ import { join } from 'path';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
+  // API faqat nginx orqali ochiq (4001 port tashqaridan yopiq). nginx mijoz IP'sini
+  // X-Forwarded-For oxiriga qo'shadi: req.ip shu qiymat bo'ladi (aks holda hamma so'rov bitta
+  // ichki IP'dan kelgandek ko'rinadi va cheklov hammaga birdan tushadi).
+  app.set('trust proxy', 1);
+
   // Serve static files from public directory
   app.useStaticAssets(join(__dirname, '..', 'public'));
 

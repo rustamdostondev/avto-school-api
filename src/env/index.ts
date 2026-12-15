@@ -44,6 +44,16 @@ const GMAIL_SUPPORT_PASS = process.env.GMAIL_SUPPORT_PASS;
 const QDRANT_URL = process.env.QDRANT_URL;
 const QDRANT_API_KEY = process.env.QDRANT_API_KEY;
 
+// Ochiq ro'yxatdan o'tish: POST /auth/register va Google orqali yangi akkaunt. Sukut bo'yicha
+// yopiq (frontda ro'yxatdan o'tish sahifasi yopilgan, o'quvchini admin qo'shadi).
+// Ochish uchun: ALLOW_PUBLIC_REGISTRATION=true
+const ALLOW_PUBLIC_REGISTRATION = process.env.ALLOW_PUBLIC_REGISTRATION === 'true';
+
+// Auth endpointlariga bitta IP'dan daqiqasiga nechta so'rov (har endpoint alohida sanaladi).
+// Sinfxonada hamma bitta IP ortida bo'lishi mumkin - shuning uchun keng; parolni tanlashga
+// qarshi asosiy himoya - muvaffaqiyatsiz kirishlar hisobi (auth.service.ts).
+const AUTH_RATE_LIMIT_PER_MINUTE = +process.env.AUTH_RATE_LIMIT_PER_MINUTE || 60;
+
 // Google OAuth config
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
@@ -76,4 +86,6 @@ export {
   GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET,
   GOOGLE_CALLBACK_URL,
+  ALLOW_PUBLIC_REGISTRATION,
+  AUTH_RATE_LIMIT_PER_MINUTE,
 };

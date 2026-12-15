@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -28,11 +30,17 @@ import {
   expireTime,
   USER_BLOCK_TIME_FOR_AUTH,
 } from '@utils';
-import { NODE_ENV } from '@env';
-import { REDIS_DURATION_2_MINS } from '@common/redis/durations';
+import { ALLOW_PUBLIC_REGISTRATION, NODE_ENV } from '@env';
+import { REDIS_DURATION_2_MINS, REDIS_DURATION_MIN } from '@common/redis/durations';
 import { MailService } from '@common/mail/mail.service';
 import { RedisService } from '@common/redis/redis.service';
 import * as moment from 'moment';
+
+// Muvaffaqiyatsiz kirishlar cheklovi (parolni tanlab topishga qarshi). Faqat xato urinishlar
+// sanaladi: bitta IP ortidagi sinfxona to'g'ri parol bilan kirsa, cheklovga tushmaydi.
+const LOGIN_FAIL_WINDOW = 15 * REDIS_DURATION_MIN;
+const LOGIN_MAX_FAILED_PER_ACCOUNT = 10;
+const LOGIN_MAX_FAILED_PER_IP = 30;
 
 @Injectable()
 export class AuthService {
@@ -45,6 +53,12 @@ export class AuthService {
   ) {}
 
   async register(registerDto: IRegisterDto) {
+    // Ro'yxatdan o'tish yopiq bo'lsa, akkauntni faqat admin yaratadi. Telefon raqam
+    // tasdiqlanmaydi: ochiq bo'lsa istalgan kishi istalgan raqamni egallab oladi.
+    if (!ALLOW_PUBLIC_REGISTRATION) {
+      throw new ForbiddenException('Registration is closed');
+    }
+
     // Validate that either email or phoneNumber is provided
     if (!registerDto.email && !registerDto.phoneNumber) {
       throw new BadRequestException('Either email or phone number is required');
@@ -110,7 +124,6 @@ export class AuthService {
             phoneNumber,
             fullName: registerDto.fullName,
             password: hashedPassword,
-            plainPassword: registerDto.password, // Store plain password for admin access
             authMethod: 'local',
             provider: 'local',
             role: 'user',
@@ -182,11 +195,14 @@ export class AuthService {
     });
   }
 
-  async login(loginDto: ILoginDto): Promise<ITokens> {
+  async login(loginDto: ILoginDto, ip?: string): Promise<ITokens> {
     // Validate that either email or phoneNumber is provided
     if (!loginDto.email && !loginDto.phoneNumber) {
       throw new BadRequestException('Either email or phone number is required');
     }
+
+    const ipKey = ip ? `login_fail:ip:${ip}` : undefined;
+    await this.assertLoginNotLocked(ipKey, LOGIN_MAX_FAILED_PER_IP);
 
     // Find user by email or phone number
     const user = await this.prisma.users.findFirst({
@@ -199,8 +215,13 @@ export class AuthService {
     });
 
     if (!user) {
+      await this.registerLoginFailure(ipKey);
       throw new UnauthorizedException('Invalid credentials');
     }
+
+    // Akkaunt bo'yicha hisob: ko'p IP'dan bitta akkauntga urinish ham to'xtaydi
+    const userKey = `login_fail:user:${user.id}`;
+    await this.assertLoginNotLocked(userKey, LOGIN_MAX_FAILED_PER_ACCOUNT);
 
     // Check if user has a password (local auth users should have one)
     if (!user.password) {
@@ -210,8 +231,12 @@ export class AuthService {
     const isPasswordValid = await bcrypt.compare(loginDto.password, user.password);
 
     if (!isPasswordValid) {
+      await this.registerLoginFailure(ipKey);
+      await this.registerLoginFailure(userKey);
       throw new UnauthorizedException('Invalid credentials');
     }
+
+    await this.redisService.del(userKey);
 
     // Validate access period
     const now = new Date();
@@ -247,50 +272,81 @@ export class AuthService {
     });
   }
 
+  private async assertLoginNotLocked(key: string | undefined, maxFailed: number): Promise<void> {
+    if (!key) return;
+
+    const failed = Number(await this.redisService.get(key)) || 0;
+    if (failed >= maxFailed) {
+      throw new HttpException(
+        'Too many failed login attempts, try again in 15 minutes',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
+  private async registerLoginFailure(key: string | undefined): Promise<void> {
+    if (!key) return;
+
+    const failed = (Number(await this.redisService.get(key)) || 0) + 1;
+    await this.redisService.set(key, failed, LOGIN_FAIL_WINDOW);
+  }
+
   async refreshTokens(refresh_token: string, user: IUserSession | IUser): Promise<ITokens> {
+    let payload: ITokenPayload;
     try {
-      const payload = await this.jwtService.verifyAsync<ITokenPayload>(refresh_token, {
+      payload = await this.jwtService.verifyAsync<ITokenPayload>(refresh_token, {
         secret: JWT_CONSTANTS.REFRESH_TOKEN_SECRET,
-      });
-
-      const storedToken = await this.prisma.refreshToken.findUnique({
-        where: { token: refresh_token, isDeleted: false },
-      });
-
-      if (!storedToken) {
-        throw new UnauthorizedException('Invalid refresh token');
-      }
-
-      // Verify session is still active
-      const session = await this.prisma.userSessions.findFirst({
-        where: {
-          sessionId: payload.sessionId,
-          isActive: true,
-          isDeleted: false,
-        },
-      });
-
-      if (!session) {
-        throw new UnauthorizedException('Session has been terminated');
-      }
-
-      return this.prisma.$transaction(async (trx: PrismaService) => {
-        // Deactivate all existing sessions for this user
-        await trx.userSessions.updateMany({
-          where: { userId: payload.sessionId, isDeleted: false },
-          data: {
-            isActive: false,
-            updatedAt: new Date(),
-            updatedBy: user.id,
-          },
-        });
-
-        const tokens = await this.generateTokens(user, trx);
-        return { ...tokens, user };
       });
     } catch {
       throw new UnauthorizedException('Invalid refresh token');
     }
+
+    // Refresh token so'rov yuborgan foydalanuvchiniki bo'lishi shart
+    if (payload.id !== user.id) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const storedToken = await this.prisma.refreshToken.findUnique({
+      where: { token: refresh_token, isDeleted: false },
+    });
+
+    if (!storedToken || storedToken.expiresAt < new Date()) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    // Verify session is still active
+    const session = await this.prisma.userSessions.findFirst({
+      where: {
+        sessionId: payload.sessionId,
+        isActive: true,
+        isDeleted: false,
+      },
+    });
+
+    if (!session) {
+      throw new UnauthorizedException('Session has been terminated');
+    }
+
+    return this.prisma.$transaction(async (trx: PrismaService) => {
+      // Eski sessiya va ishlatilgan refresh token yopiladi. Avval sessiya `userId` ustunidan
+      // sessionId bilan qidirilardi va hech narsa yopilmasdi.
+      await trx.userSessions.updateMany({
+        where: { sessionId: payload.sessionId, isDeleted: false },
+        data: {
+          isActive: false,
+          updatedAt: new Date(),
+          updatedBy: user.id,
+        },
+      });
+
+      await trx.refreshToken.update({
+        where: { id: storedToken.id },
+        data: { isDeleted: true, deletedAt: new Date(), deletedBy: user.id },
+      });
+
+      const tokens = await this.generateTokens(user, trx);
+      return { ...tokens, user };
+    });
   }
 
   logout(user: IUserSession): Promise<null> {
@@ -323,15 +379,14 @@ export class AuthService {
   }
 
   async validateSession(sessionId: string): Promise<boolean> {
-    try {
-      const session = await this.prisma.userSessions.findFirst({
-        where: { sessionId: sessionId, isActive: true, isDeleted: false },
-      });
+    // Baza xatosi 401 bo'lib qaytmasin (front 401 da foydalanuvchini chiqarib yuboradi):
+    // xato yuqoriga ketadi va 500 bo'ladi.
+    const session = await this.prisma.userSessions.findFirst({
+      where: { sessionId: sessionId, isActive: true, isDeleted: false },
+      select: { id: true },
+    });
 
-      return !!session?.isActive;
-    } catch (error) {
-      return false;
-    }
+    return !!session;
   }
 
   async validateToken(token: string): Promise<boolean> {
@@ -559,6 +614,7 @@ export class AuthService {
 
     // Verify OTP (master-kod yo'q: faqat emailga yuborilgan kod)
     if (getGeneratedInCache.otp !== otp) {
+      await this.oneTimeCodeService.registerFailedAttempt(code);
       throw new UnauthorizedException('Invalid reset code');
     }
 
@@ -585,7 +641,6 @@ export class AuthService {
         where: { id: userId },
         data: {
           password: hashedPassword,
-          plainPassword: newPassword, // Store plain password for admin access
           verificationAttempt: 0,
           blockedAt: null,
           updatedAt: new Date(),

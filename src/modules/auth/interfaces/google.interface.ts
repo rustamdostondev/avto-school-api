@@ -5,6 +5,6 @@ export interface IGoogleUser {
     givenName: string;
     familyName: string;
   };
-  emails: Array<{ value: string }>;
+  emails: Array<{ value: string; verified?: boolean }>;
   photos: Array<{ value: string }>;
 }

@@ -37,7 +37,12 @@ export class MailAuthService {
     }
 
     // Otp and code compare logic
-    await this.checkOtp({ code, otp }, getGeneratedInCache);
+    try {
+      await this.checkOtp({ code, otp }, getGeneratedInCache);
+    } catch (error) {
+      await this.oneTimeCodeService.registerFailedAttempt(code);
+      throw error;
+    }
 
     let { email }: { email: string } = getGeneratedInCache;
     email = email.toLocaleLowerCase();

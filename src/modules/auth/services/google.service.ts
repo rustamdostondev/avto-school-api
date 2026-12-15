@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as moment from 'moment';
+import { ALLOW_PUBLIC_REGISTRATION } from '@env';
 import { ITokens } from '../interfaces/auth.interface';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { IGoogleUser } from '../interfaces/google.interface';
@@ -16,6 +23,11 @@ export class GoogleAuthService {
     const { id: providerId, name, emails } = googleUser;
     const email = emails[0].value;
     const fullName = `${name.givenName} ${name.familyName}`;
+
+    // Google tasdiqlamagan email bilan mavjud akkauntga bog'lanib bo'lmasin
+    if (emails[0].verified === false) {
+      throw new UnauthorizedException('Google email is not verified');
+    }
 
     return this.prisma.$transaction(async (trx: PrismaService) => {
       // Check if user exists with this Google account
@@ -46,7 +58,12 @@ export class GoogleAuthService {
             },
           });
         } else {
-          // Create new user with Google account
+          // Yangi akkaunt - xuddi /auth/register kabi: faqat ro'yxatdan o'tish ochiq bo'lsa va
+          // 1 oylik muddat bilan (avval muddatsiz yaratilardi)
+          if (!ALLOW_PUBLIC_REGISTRATION) {
+            throw new ForbiddenException('Registration is closed');
+          }
+
           user = await trx.users.create({
             data: {
               fullName: fullName,
@@ -56,6 +73,7 @@ export class GoogleAuthService {
               authMethod: 'oauth',
               isVerified: true, // Google accounts are pre-verified
               lastLoginAt: new Date(),
+              accessEndAt: moment().add(1, 'month').toDate(),
             },
           });
         }
@@ -91,7 +109,7 @@ export class GoogleAuthService {
   handleOAuthCallback(profile: {
     id: string;
     name: { givenName: string; familyName: string };
-    emails: { value: string }[];
+    emails: { value: string; verified?: boolean }[];
     photos: { value: string }[];
   }) {
     try {

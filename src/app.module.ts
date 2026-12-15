@@ -2,6 +2,8 @@ import { LoggerModule } from '@common/logger/logger.module';
 import { AuthModule } from '@modules/auth/auth.module';
 import { UsersModule } from '@modules/users/users.module';
 import { Module } from '@nestjs/common';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { AUTH_RATE_LIMIT_PER_MINUTE } from '@env';
 import { ConfigModule } from '@nestjs/config';
 import { BullModule } from '@nestjs/bull';
 import { PrismaModule } from './prisma/prisma.module';
@@ -30,6 +32,8 @@ import { SavedQuestionsModule } from '@modules/saved-questions/saved-questions.m
         password: process.env.REDIS_PASSWORD,
       },
     }),
+    // So'rovlar cheklovi: ThrottlerGuard faqat auth endpointlarida (AuthController) ulangan
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: AUTH_RATE_LIMIT_PER_MINUTE }]),
     GatewayModule,
     PrismaModule,
     LoggerModule,
